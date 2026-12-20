@@ -1,0 +1,84 @@
+# CLAUDE.md
+
+Guidance for Claude (and other contributors) working on Daily Brass Exercises.
+
+## What this is
+
+A static, no-build web app (vanilla ES modules plus a vendored abcjs) for guided daily
+brass band practice at Grade 7–8 and beyond. It is served as-is by GitHub Pages from
+`main` / root. Never add a build step, framework or bundler unless asked: the site must
+keep working when served directly from the repository.
+
+## Commands
+
+```sh
+npm test                      # node --test tests/*.test.mjs (no dependencies needed)
+python3 -m http.server 8080   # run locally; ES modules do not load from file://
+```
+
+Run `npm test` before every commit. For UI changes, also check the app in a browser at
+desktop size (1366×800), tablet size (1024×768) and phone-landscape size (about 844×390),
+with no console errors.
+
+## Architecture
+
+- `js/theory.js`: keys, spelled notes (`{step, alt}`, where step = octave*7 + letter and
+  C4 is step 28 / MIDI 60), and `Score`, the ABC writer. Lengths are in semiquavers
+  (`L:1/16`). `Score` inserts bar lines and beat-grouping spaces, and handles accidentals
+  per bar, including courtesy accidentals. It **throws** if a note crosses a bar line or
+  the last bar is incomplete; fix the exercise, never the check.
+- `js/exercises/*.js`: one file per practice area. Each exercise has `id`, `title`, `cat`,
+  `level`, `source`, `instructions[]`, and either `abc` (a fixed ABC string) or
+  `build(ctx)` returning a `Score`. Optional fields: `keyed` (follows the key of the day),
+  `mode: 'minor'` (relative minor), `ladder`, `tempo` / `tempoRange`, `instruments`
+  (low brass only) and `belowFloor`.
+  `ctx` = `{ key, minor, settings: {floor, ceiling, rangeTop, ...}, level }`.
+  Helpers live in `js/exercises/util.js` (`keyed`, `seq`, `upDown`, `arpDegrees`,
+  `lipSlurScore`, `POSITIONS`, `PARTIAL`) and in `patternScale` in `scales.js`.
+- `js/exercises/index.js`: the registry, `CATEGORIES`, `DEFAULT_SETTINGS` and `buildExercise`.
+- `js/planner.js`: the daily plan (10 slots, each rotating through its pool) and the
+  `KEY_CYCLE` key rotation. Range work comes every other day.
+- `js/ladder.js`: tempo ladders (a negative `step` means a breath-control ladder that
+  slows down), level ladders (range), `recordCorrect` and `easeBack`.
+- `js/player.js`: abcjs rendering (`responsive: 'resize'`), `setTiming` for events, and a
+  cursor driven by `AudioContext.currentTime` (not timers).
+- `js/audio.js`: Web Audio clicks, the demo voice and the drone. Everything is scheduled on
+  the audio clock.
+- `js/app.js`: hash-routed views (`#/`, `#/day/<i>`, `#/ex/<id>?key=`, `#/library`,
+  `#/progress`, `#/settings`).
+- `js/store.js`: localStorage under `dailyBrassExercises.v1`. Keep old saved data
+  loadable: add fields with defaults and never rename existing ones.
+- `sw.js`: offline cache. **Add every new file to `FILES` and bump `CACHE`** when shipping
+  changes.
+
+## Musical rules
+
+- All pitches are **written** treble-clef pitches. Concert pitch is applied only for the
+  Listen demo and the drone, using `transpose` in `INSTRUMENTS` (`app.js`).
+- Generated material must stay within `settings.floor` (default F♯3) and
+  `settings.ceiling` (default C6). Range exercises use `settings.rangeTop` (default E6)
+  instead. The tests build every exercise in all 12 keys and every ladder level to check
+  this.
+- Spell notes correctly for the key. Use `degree()` for diatonic notes, and `spell()` only
+  for chromatic or fixed material.
+- Write every bar so it is complete. Avoid anacruses: pad the first bar with rests, so the
+  metronome clicks stay aligned with the bar lines.
+- Content must be original, generated, or genuinely public domain (Arban 1864,
+  Clarke 1912, Kopprasch, Bordogni, Concone, traditional tunes). Credit the source in
+  `source`. Do not copy copyrighted methods or modern arrangements.
+- Exercises should suit Grade 7–8 and beyond. Instructions should be practical, written
+  in UK brass band terminology (crotchet, quaver, semiquaver, bar).
+
+## Adding an exercise
+
+1. Add the object to the right file in `js/exercises/`.
+2. Add its id to a pool in `SLOTS` in `js/planner.js`, if it should appear in daily plans.
+3. Run `npm test`, then check how it renders in the browser.
+
+## Behaviour that must not regress
+
+- The next daily exercise unlocks only after a **complete metronome run** (not the Listen
+  demo) **and** a press of "Played it correctly".
+- A tempo ladder advances one step only when the run was at, or beyond, the ladder tempo.
+- The app is landscape-first: the player must fit phone-landscape screens without
+  horizontal scrolling of the score, and the verdict buttons must stay visible.
