@@ -37,7 +37,10 @@ with no console errors.
   `lipSlurScore`, `POSITIONS`, `PARTIAL`) and in `patternScale` in `scales.js`.
 - `js/exercises/index.js`: the registry, `CATEGORIES`, `DEFAULT_SETTINGS` and `buildExercise`.
 - `js/planner.js`: the daily plan (10 slots, each rotating through its pool) and the
-  `KEY_CYCLE` key rotation. Range work comes every other day.
+  `KEY_CYCLE` key rotation. Range work comes every other day. Sessions belong to the
+  player, not the calendar: `state.sessions` is an ordered list, and an unfinished session
+  carries over until it is complete. A new session starts on the next practice day after
+  completion, or at once through `startNextSession()`. Never key sessions by date.
 - `js/ladder.js`: tempo ladders (a negative `step` means a breath-control ladder that
   slows down), level ladders (range), `recordCorrect` and `easeBack`.
 - `js/player.js`: abcjs rendering (`responsive: 'resize'`), `setTiming` for events, and a
@@ -46,8 +49,9 @@ with no console errors.
   the audio clock.
 - `js/app.js`: hash-routed views (`#/`, `#/day/<i>`, `#/ex/<id>?key=`, `#/library`,
   `#/progress`, `#/settings`).
-- `js/store.js`: localStorage under `dailyBrassExercises.v1`. Keep old saved data
-  loadable: add fields with defaults and never rename existing ones.
+- `js/store.js`: localStorage under `dailyBrassExercises.v1` (schema version 2).
+  `migrate()` upgrades older data. Keep old saved data loadable: add fields with
+  defaults, and extend `migrate()` and its tests for any change of shape.
 - `sw.js`: offline cache. **Add every new file to `FILES` and bump `CACHE`** when shipping
   changes.
 
@@ -79,6 +83,9 @@ with no console errors.
 
 - The next daily exercise unlocks only after a **complete metronome run** (not the Listen
   demo) **and** a press of "Played it correctly".
-- A tempo ladder advances one step only when the run was at, or beyond, the ladder tempo.
+- The player chooses the tempo. A tempo set with − / + is remembered per exercise
+  (`rememberTempo`). On "Played it correctly", a tempo ladder continues one step on from the
+  tempo actually played, never from a fixed suggestion.
+- Days never skip: an unfinished day carries over.
 - The app is landscape-first: the player must fit phone-landscape screens without
   horizontal scrolling of the score, and the verdict buttons must stay visible.

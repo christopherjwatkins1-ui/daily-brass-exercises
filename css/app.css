@@ -52,6 +52,7 @@ h2 { font-size: 1.15rem; margin: 22px 0 8px; }
 .bar { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin: 14px 0 4px; }
 .bar > div { height: 100%; background: linear-gradient(90deg, var(--gold), var(--ok)); transition: width 0.4s; }
 .banner { padding: 12px 14px; border-radius: var(--radius); margin: 12px 0; }
+.banner-actions { margin-top: 10px; }
 .banner.success { background: #e5f6ec; border: 1px solid #a8dcbc; }
 
 .items { list-style: none; padding: 0; margin: 10px 0 18px; display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 8px; }

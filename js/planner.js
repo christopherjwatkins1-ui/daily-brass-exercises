@@ -1,6 +1,7 @@
 import { byId } from './exercises/index.js';
 import { load, save, todayKey } from './store.js';
 
+
 // Keys rotate daily through the 12 major keys (with their relative minors).
 export const KEY_CYCLE = ['C', 'F', 'G', 'Bb', 'D', 'Eb', 'A', 'Ab', 'E', 'Db', 'B', 'Gb'];
 
@@ -40,16 +41,28 @@ export function planFor(n, settings) {
   return { n, key: KEY_CYCLE[n % KEY_CYCLE.length], items };
 }
 
-/** Get (creating if needed) today's session. */
+/**
+ * The player's current session. Sessions belong to the player, not the calendar:
+ * an unfinished session carries over (even across several days) until it is
+ * finished. A new one starts on the next day of practice after the last one was
+ * completed, or earlier if the player asks for it (startNextSession).
+ */
 export function today() {
   const s = load();
-  const k = todayKey();
-  if (!s.days[k]) {
-    const n = Object.keys(s.days).filter((d) => d < k).length;
-    s.days[k] = { ...planFor(n, s.settings), createdAt: Date.now() };
-    save();
-  }
-  return s.days[k];
+  const last = s.sessions[s.sessions.length - 1];
+  if (last && (!last.completedAt || todayKey(new Date(last.completedAt)) === todayKey())) return last;
+  return startNextSession();
+}
+
+/** Begin the next session now (also used for "start the next day early"). */
+export function startNextSession() {
+  const s = load();
+  const last = s.sessions[s.sessions.length - 1];
+  if (last && !last.completedAt) return last;
+  const session = { ...planFor(s.sessions.length, s.settings), createdAt: Date.now() };
+  s.sessions.push(session);
+  save();
+  return session;
 }
 
 /** Index of the first item not yet done (or items.length when finished). */

@@ -1,8 +1,8 @@
 import { CATEGORIES, EXERCISES, byId, buildExercise, currentTempo, tempoLimits, keyLabelFor } from './exercises/index.js';
 import { majorKey, relativeMinor, tonicNote, midiOf, midiLabel, MAJOR_KEYS } from './theory.js';
 import { load, save, progressFor, streak, resetAll, replaceAll, todayKey } from './store.js';
-import { today, currentIndex, markDone, KEY_CYCLE } from './planner.js';
-import { ladderStatus, recordCorrect, easeBack, runCounts } from './ladder.js';
+import { today, startNextSession, currentIndex, markDone, KEY_CYCLE } from './planner.js';
+import { ladderStatus, recordCorrect, easeBack, rememberTempo } from './ladder.js';
 import { Player } from './player.js';
 import { startDrone } from './audio.js';
 
@@ -66,6 +66,7 @@ function ladderText(ex, prog) {
   const sym = ex.meterSymbol || '♩';
   if (st.type === 'tempo') {
     if (st.mastered) return `${sym} = ${st.current} · mastered`;
+    if (st.atTarget) return `${sym} = ${st.current} · target ${st.target}`;
     return `${sym} = ${st.current} → ${st.target}${st.slower ? ' (slower)' : ''}`;
   }
   if (st.type === 'level') return st.mastered ? `${st.label} · mastered` : `${st.label} (level ${st.index + 1}/${st.count})`;
@@ -90,7 +91,10 @@ function viewToday() {
   const day = today();
   const cur = currentIndex(day);
   const done = day.items.filter((i) => i.done).length;
+  const complete = done === day.items.length;
   const st = streak();
+  const started = new Date(day.createdAt || Date.now());
+  const carried = !complete && todayKey(started) !== todayKey() ? started.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) : null;
   const items = day.items.map((it, i) => {
     const ex = byId[it.id];
     const prog = progressFor(it.id);
@@ -108,7 +112,6 @@ function viewToday() {
         <span class="item-state">${state === 'locked' ? '🔒' : state === 'current' ? '<span class="go">Start ▶</span>' : 'Replay'}</span>
       </a></li>`;
   }).join('');
-  const complete = done === day.items.length;
   app.innerHTML = `<section class="page today">
     <div class="today-head">
       <div>
@@ -121,11 +124,14 @@ function viewToday() {
       </div>
     </div>
     <div class="bar"><div style="width:${(done / day.items.length) * 100}%"></div></div>
-    ${complete ? `<div class="banner success">🎉 Session complete. Superb work! Rest the lips; tomorrow brings a new key and new exercises.</div>` :
-      `<p class="hint">Work through the exercises in order. Each one unlocks when you have played the previous one correctly.</p>`}
+    ${complete ? `<div class="banner success">🎉 Day ${day.n + 1} complete. Superb work! Rest the lips: Day ${day.n + 2} (new key, new exercises) will be waiting next time you practise.
+        <div class="banner-actions"><button class="btn" id="start-next">Start Day ${day.n + 2} now</button></div></div>` :
+      `<p class="hint">${carried ? `Carried over from ${esc(carried)}: your day only moves on when you finish it. ` : ''}Work through the exercises in order. Each one unlocks when you have played the previous one correctly.</p>`}
     <ol class="items">${items}</ol>
-    ${complete ? '' : `<a class="btn primary big" href="#/day/${cur}">${done ? 'Continue' : 'Start today\'s session'} ▶</a>`}
+    ${complete ? '' : `<a class="btn primary big" href="#/day/${cur}">${done ? 'Continue' : 'Start'} Day ${day.n + 1} ▶</a>`}
   </section>`;
+  const nextBtn = document.getElementById('start-next');
+  if (nextBtn) nextBtn.onclick = () => { startNextSession(); viewToday(); };
 }
 
 function viewLibrary(params) {
@@ -155,17 +161,17 @@ function viewLibrary(params) {
 
 function viewProgress() {
   const s = load();
-  const days = Object.entries(s.days).sort(([a], [b]) => (a < b ? 1 : -1));
-  const completed = days.filter(([, d]) => d.completedAt).length;
+  const days = [...s.sessions].reverse();
+  const completed = days.filter((d) => d.completedAt).length;
   const rows = EXERCISES.filter((e) => e.ladder).map((e) => {
     const prog = progressFor(e.id);
     const st = ladderStatus(e, prog);
     return `<tr><td>${catById[e.cat].icon} ${esc(e.title)}</td><td>${esc(ladderText(e, prog))}</td>
       <td><div class="mini-bar"><div style="width:${st.mastered ? 100 : Math.round(st.pct * 100)}%"></div></div></td><td>${prog.correct || 0}</td></tr>`;
   }).join('');
-  const hist = days.slice(0, 14).map(([k, d]) => {
+  const hist = days.slice(0, 14).map((d) => {
     const n = d.items.filter((i) => i.done).length;
-    return `<li><span>${k}</span><span>Day ${d.n + 1} · ${esc(keyText(d.key))}</span><span>${d.completedAt ? '✓ complete' : `${n}/${d.items.length}`}</span></li>`;
+    return `<li><span>${todayKey(new Date(d.completedAt || d.createdAt))}</span><span>Day ${d.n + 1} · ${esc(keyText(d.key))}</span><span>${d.completedAt ? '✓ complete' : `${n}/${d.items.length}`}</span></li>`;
   }).join('');
   app.innerHTML = `<section class="page progress">
     <h1>Progress</h1>
@@ -235,7 +241,7 @@ function viewSettings() {
     if (!file) return;
     try {
       const data = JSON.parse(await file.text());
-      if (!data || typeof data !== 'object' || !data.days) throw new Error('bad file');
+      if (!data || typeof data !== 'object' || !(data.days || data.sessions)) throw new Error('bad file');
       replaceAll(data);
       toast('Progress imported');
       viewSettings();
@@ -363,6 +369,10 @@ function viewPlayer({ ex, keyName, dayIndex = null }) {
   const setTempo = (v) => {
     bpm = Math.max(tMin, Math.min(tMax, v));
     updateBpm();
+    // remember the player's chosen tempo for this exercise
+    rememberTempo(ex, prog, bpm);
+    save();
+    $('ladder').textContent = ladderText(ex, prog);
     if (player.playing) start(player.opts.demo);
   };
   $('slower').onclick = () => setTempo(bpm - 2);
@@ -407,7 +417,6 @@ function viewPlayer({ ex, keyName, dayIndex = null }) {
   $('correct').onclick = () => {
     if (!runOk) return;
     player.stop();
-    const counted = runCounts(ex, prog, lastRunBpm);
     const res = recordCorrect(ex, prog, lastRunBpm);
     save();
     $('ladder').textContent = ladderText(ex, prog);
@@ -422,7 +431,7 @@ function viewPlayer({ ex, keyName, dayIndex = null }) {
     $('correct').classList.remove('pulse');
     toast(res.message);
     // If the ladder moved, re-render at the new tempo / level so they can try it straight away.
-    if (res.advanced && counted) {
+    if (res.advanced) {
       bpm = currentTempo(ex, prog);
       updateBpm();
       if (ex.ladder.type === 'level') player.render(buildExercise(ex, { keyName, settings, state: prog }).abc);

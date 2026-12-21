@@ -35,9 +35,14 @@ written range allows, otherwise to the twelfth or an octave.
 * **Gated:** the next exercise unlocks only after you have played the current one all the
   way through with the metronome *and* pressed **Played it correctly**. **Not yet** lets
   you go again.
-* **Tempo ladders:** technical exercises start slowly. Each time you master the exercise at
-  its current tempo, the tempo goes up one step until it reaches the target tempo. A run
-  played slower than the ladder tempo does not move the ladder on.
+* **Your days, not the calendar's:** days are numbered per player. An unfinished day carries
+  over, however long you are away, until you finish it. After you complete a day, the next
+  one starts the next time you practise. You can also start it straight away.
+* **Your tempo:** set any comfortable tempo with − / +, and the app remembers it for that
+  exercise.
+* **Tempo ladders:** technical exercises suggest a slow start. When you press **Played it
+  correctly**, the ladder continues one step on from the tempo you actually played (faster
+  or slower than suggested), until you reach the target tempo.
 * **Breath-control ladders:** for the lyrical studies and the long-phrase builder, the
   tempo gets *slower* as you master it, so the phrases get longer.
 * **Range ladders:** each time you master a range builder, its top note moves up one

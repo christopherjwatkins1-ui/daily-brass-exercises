@@ -8,7 +8,7 @@ export function ladderStatus(ex, prog = {}) {
     const cur = currentTempo(ex, prog);
     const total = Math.abs(L.target - L.start) || 1;
     const pct = Math.min(1, Math.abs(cur - L.start) / total);
-    return { type: 'tempo', current: cur, target: L.target, start: L.start, atTarget: cur === L.target, mastered: !!prog.mastered, pct, slower: L.step < 0 };
+    return { type: 'tempo', current: cur, target: L.target, start: L.start, atTarget: reached(L, cur), mastered: !!prog.mastered, pct, slower: L.step < 0 };
   }
   const i = Math.min(prog.level || 0, L.levels.length - 1);
   return {
@@ -23,36 +23,43 @@ export function ladderStatus(ex, prog = {}) {
   };
 }
 
-/** Did a run at `bpm` count for the ladder (at or beyond the ladder tempo)? */
-export function runCounts(ex, prog, bpm) {
+const reached = (L, t) => (L.step > 0 ? t >= L.target : t <= L.target);
+
+/**
+ * Remember the tempo the player chose as their working tempo for this
+ * exercise. Players set a comfortable speed; the app keeps it.
+ */
+export function rememberTempo(ex, prog, bpm) {
+  prog.tempo = bpm;
   const L = ex.ladder;
-  if (!L || L.type !== 'tempo') return true;
-  const cur = currentTempo(ex, prog);
-  return L.step > 0 ? bpm >= cur : bpm <= cur;
+  if (L && L.type === 'tempo' && !reached(L, bpm)) prog.mastered = false;
 }
 
 /**
- * The player says they played it correctly. Advance the ladder one rung if
- * the run counted. Mutates `prog`; returns a message for the player.
+ * The player says they played it correctly at `bpm`. The ladder continues from
+ * the tempo they actually played (faster or slower than suggested), one step
+ * further toward the target. Mutates `prog`; returns a message for the player.
  */
 export function recordCorrect(ex, prog, bpm) {
   prog.correct = (prog.correct || 0) + 1;
   prog.last = Date.now();
   const L = ex.ladder;
-  if (!L) return { advanced: false, message: 'Well played!' };
-  if (!runCounts(ex, prog, bpm)) {
-    return { advanced: false, message: `Good, but that run was not at the ladder tempo (♩ = ${currentTempo(ex, prog)}). Your tempo stays the same until you master it at the ladder tempo.` };
+  if (!L) {
+    prog.tempo = bpm;
+    return { advanced: false, message: `Well played! ♩ = ${bpm} is remembered for next time.` };
   }
   if (L.type === 'tempo') {
-    const cur = currentTempo(ex, prog);
-    if (cur === L.target) {
+    if (reached(L, bpm)) {
       prog.mastered = true;
-      return { advanced: false, mastered: true, message: `Mastered at the target tempo ♩ = ${L.target}. Keep it polished!` };
+      prog.tempo = bpm;
+      return { advanced: false, mastered: true, message: `Mastered at ♩ = ${bpm}${bpm === L.target ? ', the target tempo' : ', beyond the target tempo'}. Keep it polished!` };
     }
-    const next = L.step > 0 ? Math.min(L.target, cur + L.step) : Math.max(L.target, cur + L.step);
+    const next = L.step > 0 ? Math.min(L.target, bpm + L.step) : Math.max(L.target, bpm + L.step);
     prog.tempo = next;
-    return { advanced: true, message: `Mastered at ♩ = ${cur}. Next time: ♩ = ${next}${next === L.target ? ' (target tempo!)' : ''}.` };
+    return { advanced: true, message: `Mastered at ♩ = ${bpm}. Next time: ♩ = ${next}${next === L.target ? ' (target tempo!)' : ''}.` };
   }
+  // level (range) ladders: remember the tempo too
+  prog.tempo = bpm;
   const i = prog.level || 0;
   if (i >= L.levels.length - 1) {
     prog.mastered = true;
