@@ -89,3 +89,12 @@ with no console errors.
 - Days never skip: an unfinished day carries over.
 - The app is landscape-first: the player must fit phone-landscape screens without
   horizontal scrolling of the score, and the verdict buttons must stay visible.
+
+## Git workflow
+
+- **Never commit or push directly to `main`.** Put every change on a new branch (for
+  example `claude/<short-topic>`), push the branch, and tell the owner its name so they can
+  test it before merging.
+- Only open a pull request when the owner asks for one. The owner does the merging into
+  `main`.
+- GitHub Pages serves `main`, so nothing reaches the live site until it is merged.
