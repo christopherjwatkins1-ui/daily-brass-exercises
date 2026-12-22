@@ -90,9 +90,20 @@ load from `file://`):
 python3 -m http.server 8080   # then open http://localhost:8080
 ```
 
-To put it on your phone, publish the repository with **GitHub Pages**: *Settings → Pages →
-Deploy from a branch → `main` / root*. Open the URL on the phone and use *Add to Home
-Screen*.
+### Live site and branch previews
+
+The workflow `.github/workflows/pages.yml` rebuilds the `gh-pages` branch whenever any branch
+is pushed or deleted:
+
+* `main` is the live app: `https://<owner>.github.io/daily-brass-exercises/`
+* every other branch is a preview at `…/daily-brass-exercises/preview/<branch-name>/`
+  (slashes in the name become dashes). There is a list of previews at `…/preview/`.
+
+GitHub Pages must be set to *Settings → Pages → Deploy from a branch → `gh-pages` / root*.
+
+A preview starts from a copy of your real progress, but anything you do in it is saved
+separately, so testing a branch never changes the live app's data. A red **PREVIEW** label
+shows when you are in one. Deleting a branch removes its preview at the next rebuild.
 
 ## Development
 
