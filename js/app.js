@@ -1,6 +1,6 @@
 import { CATEGORIES, EXERCISES, byId, buildExercise, currentTempo, tempoLimits, keyLabelFor } from './exercises/index.js';
 import { majorKey, relativeMinor, tonicNote, midiOf, midiLabel, MAJOR_KEYS } from './theory.js';
-import { load, save, progressFor, streak, resetAll, replaceAll, todayKey } from './store.js';
+import { load, save, progressFor, streak, resetAll, replaceAll, todayKey, PREVIEW } from './store.js';
 import { today, startNextSession, currentIndex, markDone, KEY_CYCLE } from './planner.js';
 import { ladderStatus, recordCorrect, easeBack, rememberTempo } from './ladder.js';
 import { Player } from './player.js';
@@ -492,6 +492,15 @@ document.getElementById('rotate-dismiss').onclick = () => {
   hint.classList.add('dismissed');
 };
 if (sessionStorage.getItem('rotateDismissed')) hint.classList.add('dismissed');
+
+if (PREVIEW) {
+  const tag = document.createElement('a');
+  tag.id = 'preview-tag';
+  tag.href = '../';
+  tag.title = 'Branch preview: progress here is separate from the live app. Tap to see all previews.';
+  tag.textContent = `PREVIEW · ${PREVIEW}`;
+  document.body.appendChild(tag);
+}
 
 annotateMeters();
 window.addEventListener('hashchange', route);

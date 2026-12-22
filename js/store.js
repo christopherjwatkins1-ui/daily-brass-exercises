@@ -1,6 +1,13 @@
 import { DEFAULT_SETTINGS } from './exercises/index.js';
 
-const STORAGE_KEY = 'dailyBrassExercises.v1';
+const BASE_KEY = 'dailyBrassExercises.v1';
+
+/** Branch name slug when running as a branch preview (…/preview/<branch>/), else null. */
+export const PREVIEW = typeof location !== 'undefined' ? (location.pathname.match(/\/preview\/([^/]+)\//) || [])[1] || null : null;
+
+// Previews share the live app's origin, so they keep their own copy of the data:
+// testing a branch can never change the player's real progress.
+const STORAGE_KEY = PREVIEW ? `${BASE_KEY}:preview:${PREVIEW}` : BASE_KEY;
 
 function fresh() {
   return { version: 2, settings: { ...DEFAULT_SETTINGS }, progress: {}, sessions: [] };
@@ -36,7 +43,8 @@ let state = null;
 export function load() {
   if (state) return state;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    // a preview starts from a copy of the real progress, but only ever saves to its own key
+    const raw = localStorage.getItem(STORAGE_KEY) || (PREVIEW ? localStorage.getItem(BASE_KEY) : null);
     state = raw ? migrate(JSON.parse(raw)) : fresh();
   } catch (e) {
     state = fresh();

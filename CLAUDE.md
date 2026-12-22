@@ -97,4 +97,11 @@ with no console errors.
   test it before merging.
 - Only open a pull request when the owner asks for one. The owner does the merging into
   `main`.
-- GitHub Pages serves `main`, so nothing reaches the live site until it is merged.
+- GitHub Pages serves the `gh-pages` branch, which `.github/workflows/pages.yml` rebuilds
+  from all branches on every push (`.github/scripts/build-pages.sh`). `main` is the live
+  site, and each other branch is a preview at `/preview/<branch-with-dashes>/`. After
+  pushing a branch, give the owner its preview link. Nothing reaches the live site until
+  it is merged.
+- Never commit to `gh-pages` by hand: it is regenerated and force-pushed on every run.
+- Previews keep their own copy of the saved data (`PREVIEW` in `js/store.js`). Do not
+  remove this isolation.
