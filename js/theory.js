@@ -287,7 +287,8 @@ export class Score {
       if (it.breakBefore) out += '\n';
       let tok = '';
       if (it.tupStart) {
-        tok += it.tup === 6 ? '(6' : `(${it.tup}`;
+        // explicit p:q:r: a bare "(6" means six in the time of TWO in ABC, not four
+        tok += it.tup === 6 ? '(6:4:6' : `(${it.tup}`;
         tupletRemaining = it.tup;
       }
       if (it.slur === '(' || it.slur === '()') tok = '(' + tok;

@@ -4,6 +4,48 @@ import * as audio from './audio.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
+/** Split ABC into header lines and the music body (on one line). */
+function splitAbc(abc) {
+  const lines = abc.split('\n');
+  const header = [];
+  const body = [];
+  for (const l of lines) {
+    if (!body.length && /^[A-Za-z]:/.test(l)) header.push(l);
+    else if (l.trim()) body.push(l.trim());
+  }
+  return { header, body: body.join(' ') };
+}
+
+/** Average number of notes and rests per bar: a measure of how dense the music is. */
+export function notesPerBar(abc) {
+  const { body } = splitAbc(abc);
+  const clean = body.replace(/"[^"]*"/g, '').replace(/![^!]*!/g, '').replace(/\{[^}]*\}/g, '').replace(/\(\d(:\d)*(:\d)*/g, '');
+  const notes = (clean.match(/[A-Ga-gz]/g) || []).length;
+  const bars = Math.max(1, (clean.match(/\|/g) || []).length);
+  return notes / bars;
+}
+
+/** Re-flow the music with an explicit line break every `n` bars. */
+export function breakEvery(abc, n) {
+  const { header, body } = splitAbc(abc);
+  const parts = body.split(/(\|\]|\|)/); // keep the bar lines
+  const out = [];
+  let line = '';
+  let bars = 0;
+  for (let i = 0; i < parts.length; i++) {
+    line += parts[i];
+    if (parts[i] === '|' || parts[i] === '|]') {
+      bars++;
+      if (bars % n === 0 || parts[i] === '|]') {
+        out.push(line.trim());
+        line = '';
+      }
+    }
+  }
+  if (line.trim()) out.push(line.trim());
+  return header.join('\n') + '\n' + out.join('\n') + '\n';
+}
+
 export class Player {
   constructor({ scroller, paper, onState, onCountIn, onComplete }) {
     this.scroller = scroller;
@@ -20,9 +62,14 @@ export class Player {
     this.stop();
     this.abc = abc;
     const width = this.paper.clientWidth || 800;
-    const scale = width < 640 ? 0.7 : width < 900 ? 0.8 : width < 1200 ? 0.95 : 1.1;
+    const scale = width < 640 ? 0.85 : width < 900 ? 0.9 : width < 1200 ? 1.0 : 1.1;
     const staffwidth = Math.max(280, width / scale - 40);
-    const result = window.ABCJS.renderAbc(this.paper, abc, {
+    // Bars per line from how dense the music is, so fast passages (semiquavers,
+    // sextuplets) get room to breathe: aim for roughly one note per ~26px.
+    const maxBars = width < 900 ? 4 : 5;
+    const barsPerLine = Math.max(1, Math.min(maxBars, Math.round(width / (notesPerBar(abc) * 26))));
+    this.barsPerLine = barsPerLine;
+    const result = window.ABCJS.renderAbc(this.paper, breakEvery(abc, barsPerLine), {
       add_classes: true,
       responsive: 'resize',
       scale,
@@ -31,7 +78,6 @@ export class Player {
       paddingbottom: 16,
       paddingleft: 12,
       paddingright: 12,
-      wrap: { minSpacing: 1.7, maxSpacing: 2.8, preferredMeasuresPerLine: width < 640 ? 3 : 4 },
       format: { annotationfont: 'Helvetica 11', vocalfont: 'Helvetica 11' },
     });
     this.visualObj = result[0];
@@ -65,6 +111,23 @@ export class Player {
     this.totalMs = end.milliseconds;
     this.events = evs.filter((e) => e.type === 'event');
     this.visible = this.events.filter((e) => e.left !== null && e.left !== undefined);
+    // Line geometry and each note's bar within its line, for look-ahead scrolling.
+    this.lines = [];
+    let lastLine = -1;
+    let bar = 0;
+    for (const e of this.events) {
+      if (e.line !== lastLine) {
+        lastLine = e.line;
+        bar = 0;
+      } else if (e.measureStart) bar++;
+      e.barInLine = bar;
+      const L = (this.lines[e.line] = this.lines[e.line] || { top: Infinity, bottom: -Infinity, bars: 0 });
+      if (e.top !== undefined && e.height !== undefined) {
+        L.top = Math.min(L.top, e.top);
+        L.bottom = Math.max(L.bottom, e.top + e.height);
+      }
+      L.bars = Math.max(L.bars, bar + 1);
+    }
     this.msPerMeasure = this.visualObj.millisecondsPerMeasure(bpm);
     this.wholeNoteSec = this.msPerMeasure / 1000 / this.visualObj.getBarLength();
   }
@@ -87,7 +150,7 @@ export class Player {
     this.schedulePass(this.t0);
     this.playing = true;
     this.completed = false;
-    this.lastLineTop = null;
+    this.lastScrollTarget = null;
     this.scroller.scrollTop = 0;
     this.onState(true);
     const tick = () => {
@@ -146,7 +209,7 @@ export class Player {
       if (this.opts.loop) {
         this.t0 += this.totalMs / 1000;
         this.nextScheduled = false;
-        this.lastLineTop = null;
+        this.lastScrollTarget = null;
         this.scroller.scrollTop = 0;
         t = (now - this.t0) * 1000;
         this.completed = false;
@@ -184,20 +247,36 @@ export class Player {
       this.highlighted.forEach((el) => el.classList.remove('abcjs-hl'));
       this.highlighted = [];
       (ev.elements || []).forEach((set) => (set || []).forEach((el) => { el.classList.add('abcjs-hl'); this.highlighted.push(el); }));
-      if (ev.top !== this.lastLineTop) {
-        this.lastLineTop = ev.top;
-        this.scrollToCursor();
-      }
+      this.followScroll(ev);
     }
   }
 
-  scrollToCursor() {
-    const box = this.cursor.getBoundingClientRect();
-    const sc = this.scroller.getBoundingClientRect();
-    const margin = sc.height * 0.15;
-    if (box.bottom > sc.bottom - margin / 2 || box.top < sc.top) {
-      this.scroller.scrollTo({ top: this.scroller.scrollTop + (box.top - sc.top) - margin, behavior: 'smooth' });
+  /**
+   * Keep the music ahead of the player in view: the current line sits at the
+   * top, and from two bars before the end of a line the whole of the next
+   * line is shown, so the player can read ahead.
+   */
+  followScroll(ev) {
+    const L = this.lines && this.lines[ev.line];
+    if (!L || !isFinite(L.top)) return;
+    const sc = this.scroller;
+    const svgBox = this.svg.getBoundingClientRect();
+    const vb = this.svg.viewBox && this.svg.viewBox.baseVal;
+    const k = vb && vb.width ? svgBox.width / vb.width : 1;
+    const originY = svgBox.top - sc.getBoundingClientRect().top + sc.scrollTop;
+    const y = (v) => originY + v * k;
+    const above = 34 * k; // room for annotations and dynamics above the staff
+    let target = y(L.top) - above;
+    const next = this.lines[ev.line + 1];
+    if (next && isFinite(next.top) && ev.barInLine >= L.bars - 2) {
+      const showNext = y(next.bottom) + 24 * k - sc.clientHeight;
+      // reveal the next line, but never scroll the current staff off the top
+      target = Math.max(target, Math.min(showNext, y(L.top) - 6 * k));
     }
+    target = Math.max(0, Math.round(target));
+    if (this.lastScrollTarget === target) return;
+    this.lastScrollTarget = target;
+    if (Math.abs(sc.scrollTop - target) > 3) sc.scrollTo({ top: target, behavior: 'smooth' });
   }
 
   stop() {
