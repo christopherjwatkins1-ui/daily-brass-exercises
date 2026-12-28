@@ -65,6 +65,13 @@ with no console errors.
   this.
 - Spell notes correctly for the key. Use `degree()` for diatonic notes, and `spell()` only
   for chromatic or fixed material.
+- Tuplets other than triplets must be written with explicit `p:q:r`. In ABC a bare
+  `(6` means six notes in the time of **two**, so sextuplets are written as `(6:4:6`.
+  `tests/abc-timing.test.mjs` uses the real abcjs parser to check that every bar of every
+  exercise lasts exactly one bar when played. Keep that test passing.
+- The player re-flows the music with explicit line breaks (`breakEvery` /
+  `notesPerBar` in `js/player.js`), so dense passages get fewer bars per line. Exercises
+  should be written on a single line of ABC, with no hand-made line breaks.
 - Write every bar so it is complete. Avoid anacruses: pad the first bar with rests, so the
   metronome clicks stay aligned with the bar lines.
 - Content must be original, generated, or genuinely public domain (Arban 1864,
