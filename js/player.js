@@ -25,25 +25,44 @@ export function notesPerBar(abc) {
   return notes / bars;
 }
 
-/** Re-flow the music with an explicit line break every `n` bars. */
+/**
+ * Re-flow the music onto lines of at most `n` bars. Bars are spread evenly over
+ * the lines (13 bars at 4 a line -> 4+3+3+3, not 4+4+4+1), and the last line is
+ * stretched to the full width like the others, so it is never left crushed.
+ */
 export function breakEvery(abc, n) {
   const { header, body } = splitAbc(abc);
   const parts = body.split(/(\|\]|\|)/); // keep the bar lines
-  const out = [];
-  let line = '';
-  let bars = 0;
-  for (let i = 0; i < parts.length; i++) {
-    line += parts[i];
-    if (parts[i] === '|' || parts[i] === '|]') {
-      bars++;
-      if (bars % n === 0 || parts[i] === '|]') {
-        out.push(line.trim());
-        line = '';
-      }
+  const bars = [];
+  let cur = '';
+  for (const part of parts) {
+    cur += part;
+    if (part === '|' || part === '|]') {
+      bars.push(cur.trim());
+      cur = '';
     }
   }
-  if (line.trim()) out.push(line.trim());
-  return header.join('\n') + '\n' + out.join('\n') + '\n';
+  if (cur.trim()) bars.push(cur.trim());
+  // A light final bar (just the closing long note) does not earn a line of its
+  // own: it rides on the end of the previous line.
+  let tail = null;
+  const density = (b) => notesPerBar('K:C\n' + b);
+  if (bars.length > 1 && density(bars[bars.length - 1]) <= 2 && notesPerBar('K:C\n' + bars.slice(0, -1).join(' ')) > 4) tail = bars.pop();
+  const lineCount = Math.max(1, Math.ceil(bars.length / n));
+  const base = Math.floor(bars.length / lineCount);
+  const extra = bars.length % lineCount;
+  const lines = [];
+  let i = 0;
+  for (let l = 0; l < lineCount; l++) {
+    const size = base + (l < extra ? 1 : 0);
+    lines.push(bars.slice(i, i + size).join(' '));
+    i += size;
+  }
+  if (tail) lines[lines.length - 1] += ' ' + tail;
+  const head = [...header];
+  const k = head.findIndex((h) => h.startsWith('K:'));
+  head.splice(k === -1 ? head.length : k, 0, '%%stretchlast 1');
+  return head.join('\n') + '\n' + lines.filter(Boolean).join('\n') + '\n';
 }
 
 export class Player {
