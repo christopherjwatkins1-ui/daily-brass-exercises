@@ -42,7 +42,9 @@ with no console errors.
   carries over until it is complete. A new session starts on the next practice day after
   completion, or at once through `startNextSession()`. Never key sessions by date.
 - `js/ladder.js`: tempo ladders (a negative `step` means a breath-control ladder that
-  slows down), level ladders (range), `recordCorrect` and `easeBack`.
+  slows down), level ladders (range), `recordCorrect` and `easeBack`. On a level ladder
+  the player can choose any level up to the highest reached (`setLevel`, `prog.maxLevel`;
+  older data falls back to `prog.level`). Playing correctly moves on from the level played.
 - `js/player.js`: abcjs rendering (`responsive: 'resize'`), `setTiming` for events, and a
   cursor driven by `AudioContext.currentTime` (not timers).
 - `js/audio.js`: Web Audio clicks, the demo voice and the drone. Everything is scheduled on

@@ -5,6 +5,7 @@ import { today, startNextSession, currentIndex, markDone, markSkipped, settled, 
 import { ladderStatus, recordCorrect, easeBack, rememberTempo } from './ladder.js';
 import { Player } from './player.js';
 import { startDrone } from './audio.js';
+import { setLevel } from './ladder.js';
 
 export const INSTRUMENTS = [
   { id: 'soprano', name: 'Soprano Cornet (E♭)', transpose: 3 },
@@ -291,6 +292,7 @@ function viewPlayer({ ex, keyName, dayIndex = null }) {
       <div class="grp">
         <button class="btn primary" id="play">▶ Play</button>
         <div class="tempo"><button class="btn" id="slower" aria-label="Slower">−</button><span id="bpm"></span><button class="btn" id="faster" aria-label="Faster">+</button></div>
+        ${ex.ladder && ex.ladder.type === 'level' ? '<div class="tempo level" title="Choose a level, up to the highest you have reached"><button class="btn" id="lvdown" aria-label="Lower level">−</button><span id="lvl"></span><button class="btn" id="lvup" aria-label="Higher level">+</button></div>' : ''}
         <button class="btn toggle" id="listen" title="Hear a demonstration (does not count as your play-through)">🔊<span class="lbl"> Listen</span></button>
         <button class="btn toggle" id="loop" title="Repeat continuously">⟲<span class="lbl"> Loop</span></button>
         <button class="btn toggle ${opts.subdivide ? 'on' : ''}" id="subdiv" title="Click on subdivisions">⋯<span class="lbl"> Sub</span></button>
@@ -310,7 +312,7 @@ function viewPlayer({ ex, keyName, dayIndex = null }) {
       <ul>${ex.instructions.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
       ${ex.ladder ? `<p class="ladder-note">${ex.ladder.type === 'tempo'
         ? `Tempo ladder: starts at ${ex.meterSymbol} = ${ex.ladder.start} and moves ${ex.ladder.step > 0 ? 'up' : 'down'} by ${Math.abs(ex.ladder.step)} each time you master it, until ${ex.meterSymbol} = ${ex.ladder.target}.`
-        : 'Range ladder: each time you master it, the top note moves up a step.'}</p>` : ''}
+        : 'Level ladder: each time you master it, it moves up a level. Use Lv − / + to go back to an easier level, or up again to the highest level you have reached.'}</p>` : ''}
       <p class="source">Source: ${esc(ex.source)}</p>
     </aside>
   </section>`;
@@ -319,7 +321,16 @@ function viewPlayer({ ex, keyName, dayIndex = null }) {
   const updateBpm = () => ($('bpm').textContent = `${ex.meterSymbol} = ${bpm}`);
   updateBpm();
 
-  const { abc } = buildExercise(ex, { keyName, settings, state: prog });
+  let { abc } = buildExercise(ex, { keyName, settings, state: prog });
+  const updateLevel = () => {
+    if (!$('lvl')) return;
+    const st = ladderStatus(ex, prog);
+    $('lvl').textContent = `Lv ${st.index + 1}/${st.count}`;
+    $('lvdown').disabled = st.index === 0;
+    $('lvup').disabled = st.index >= st.max;
+    $('lvup').title = st.index >= st.max ? 'Higher levels unlock when you play this level correctly' : '';
+  };
+  updateLevel();
   const player = new Player({
     scroller: $('scroller'),
     paper: $('paper'),
@@ -378,6 +389,23 @@ function viewPlayer({ ex, keyName, dayIndex = null }) {
     $('ladder').textContent = ladderText(ex, prog);
     if (player.playing) start(player.opts.demo);
   };
+  const chooseLevel = (delta) => {
+    const st = ladderStatus(ex, prog);
+    if (setLevel(ex, prog, st.index + delta) === st.index) return;
+    save();
+    player.stop();
+    runOk = false;
+    $('correct').disabled = true;
+    $('correct').classList.remove('pulse');
+    abc = buildExercise(ex, { keyName, settings, state: prog }).abc;
+    player.render(abc);
+    $('ladder').textContent = ladderText(ex, prog);
+    updateLevel();
+  };
+  if ($('lvdown')) {
+    $('lvdown').onclick = () => chooseLevel(-1);
+    $('lvup').onclick = () => chooseLevel(1);
+  }
   $('slower').onclick = () => setTempo(bpm - 2);
   $('faster').onclick = () => setTempo(bpm + 2);
   $('loop').onclick = () => { opts.loop = !opts.loop; $('loop').classList.toggle('on', opts.loop); };
@@ -409,7 +437,7 @@ function viewPlayer({ ex, keyName, dayIndex = null }) {
         run: () => {
           const msg = easeBack(ex, prog);
           save();
-          if (msg) { toast(msg); viewPlayer({ ex, keyName, dayIndex }); }
+          if (msg) { viewPlayer({ ex, keyName, dayIndex }); toast(msg); }
         },
       });
     } else {
@@ -438,7 +466,11 @@ function viewPlayer({ ex, keyName, dayIndex = null }) {
     if (res.advanced) {
       bpm = currentTempo(ex, prog);
       updateBpm();
-      if (ex.ladder.type === 'level') player.render(buildExercise(ex, { keyName, settings, state: prog }).abc);
+      if (ex.ladder.type === 'level') {
+        abc = buildExercise(ex, { keyName, settings, state: prog }).abc;
+        player.render(abc);
+        updateLevel();
+      }
     }
   };
   const goNext = () => {

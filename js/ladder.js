@@ -15,6 +15,8 @@ export function ladderStatus(ex, prog = {}) {
     type: 'level',
     index: i,
     count: L.levels.length,
+    // highest level the player has reached: they may choose any level up to it
+    max: Math.min(L.levels.length - 1, Math.max(prog.maxLevel || 0, i)),
     label: L.label(L.levels[i]),
     nextLabel: i + 1 < L.levels.length ? L.label(L.levels[i + 1]) : null,
     atTarget: i === L.levels.length - 1,
@@ -66,7 +68,25 @@ export function recordCorrect(ex, prog, bpm) {
     return { advanced: false, mastered: true, message: 'Top level mastered. Brilliant!' };
   }
   prog.level = i + 1;
+  prog.maxLevel = Math.max(prog.maxLevel || 0, prog.level);
   return { advanced: true, message: `Level mastered. Next time: ${L.label(L.levels[i + 1])}.` };
+}
+
+/**
+ * The player chooses a level on a level ladder: any level up to the highest
+ * they have reached (higher ones are earned by playing correctly). Playing the
+ * chosen level correctly moves on from there. Returns the new index.
+ */
+export function setLevel(ex, prog, index) {
+  const L = ex.ladder;
+  if (!L || L.type !== 'level') return null;
+  const st = ladderStatus(ex, prog);
+  const i = Math.max(0, Math.min(st.max, index));
+  if (i === st.index) return i;
+  prog.maxLevel = st.max;
+  prog.level = i;
+  prog.mastered = false;
+  return i;
 }
 
 /** Move one rung back down the ladder (if a tempo/level proves too hard). */
@@ -81,6 +101,7 @@ export function easeBack(ex, prog) {
     return `Tempo eased back to ♩ = ${prog.tempo}.`;
   }
   if (!prog.level) return null;
+  prog.maxLevel = Math.max(prog.maxLevel || 0, prog.level);
   prog.level -= 1;
   prog.mastered = false;
   return `Eased back to ${L.label(L.levels[prog.level])}.`;
