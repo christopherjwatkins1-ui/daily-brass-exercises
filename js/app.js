@@ -297,7 +297,7 @@ function viewPlayer({ ex, keyName, dayIndex = null }) {
         ${ex.keyed ? '<button class="btn toggle" id="drone" title="Tonic drone at concert pitch">◉<span class="lbl"> Drone</span></button>' : ''}
       </div>
       <div class="grp verdict">
-        ${day && !day.items[dayIndex].done ? '<button class="btn" id="skip" title="Skip for today: no progress on this exercise, and it comes back next time">⤼<span class="lbl"> Skip</span><span class="lbl-short"> Skip</span></button>' : ''}
+        ${day && !settled(day.items[dayIndex]) ? '<button class="btn" id="skip" title="Skip for today: no progress on this exercise, and it comes back next time">⤼<span class="lbl"> Skip</span><span class="lbl-short"> Skip</span></button>' : ''}
         <button class="btn" id="notyet" title="Not yet: go again">↺<span class="lbl"> Not yet</span></button>
         <button class="btn success" id="correct" disabled title="Play it through with the metronome first">✓ <span class="lbl">Played it correctly</span><span class="lbl-short">Correct</span></button>
         ${day ? `<button class="btn primary" id="next" ${alreadyDone ? '' : 'hidden'}>Next →</button>` : ''}
