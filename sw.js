@@ -1,5 +1,5 @@
 // Offline support: cache the app shell so it works in the band room with no signal.
-const CACHE = 'daily-brass-v5';
+const CACHE = 'daily-brass-v6';
 const FILES = [
   './',
   'index.html',

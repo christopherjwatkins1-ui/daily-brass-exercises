@@ -76,3 +76,44 @@ test('daily plans cover every area, vary keys and only use known exercises', () 
   for (let n = 0; n < 12; n++) planFor(n, { ...DEFAULT_SETTINGS, instrument: 'euphonium' }).items.forEach((i) => low.add(i.id));
   assert.ok(low.has('pedal-tones'));
 });
+
+test('the player can choose any level up to the highest reached', async () => {
+  const { setLevel, recordCorrect, ladderStatus } = await import('../js/ladder.js');
+  const { byId } = await import('../js/exercises/index.js');
+  const ex = byId['range-harmonics'];
+  const prog = {};
+  recordCorrect(ex, prog, 60);
+  recordCorrect(ex, prog, 60);
+  recordCorrect(ex, prog, 60); // finished level 3: next time is level 4
+  assert.equal(ladderStatus(ex, prog).index, 3);
+  assert.equal(setLevel(ex, prog, 2), 2, 'back to level 3');
+  assert.equal(ladderStatus(ex, prog).max, 3, 'level 4 is still unlocked');
+  assert.equal(setLevel(ex, prog, 4), 3, 'cannot jump past the highest level reached');
+  assert.equal(setLevel(ex, prog, -5), 0);
+  recordCorrect(ex, prog, 60); // mastered level 1 again
+  assert.equal(prog.level, 1, 'moves on from the level actually played');
+  assert.equal(ladderStatus(ex, prog).max, 3, 'the highest level reached is kept');
+});
+
+test('older saved progress keeps its level as the highest reached', async () => {
+  const { setLevel, ladderStatus } = await import('../js/ladder.js');
+  const { byId } = await import('../js/exercises/index.js');
+  const ex = byId['range-harmonics'];
+  const prog = { level: 3 }; // saved before maxLevel existed
+  assert.equal(ladderStatus(ex, prog).max, 3);
+  setLevel(ex, prog, 1);
+  assert.equal(ladderStatus(ex, prog).max, 3);
+  assert.equal(setLevel(ex, prog, 3), 3);
+});
+
+test('a mastered top level can be put back down without losing the level', async () => {
+  const { setLevel, recordCorrect, ladderStatus } = await import('../js/ladder.js');
+  const { byId } = await import('../js/exercises/index.js');
+  const ex = byId['range-harmonics'];
+  const prog = { level: 4, maxLevel: 4 };
+  recordCorrect(ex, prog, 60);
+  assert.ok(prog.mastered);
+  setLevel(ex, prog, 2);
+  assert.equal(prog.mastered, false);
+  assert.equal(ladderStatus(ex, prog).max, 4);
+});
