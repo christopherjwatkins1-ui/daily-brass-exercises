@@ -57,3 +57,58 @@ test('version 1 data is migrated without skipping an unfinished day', () => {
   assert.deepEqual(mb.sessions.map((s) => [s.n, s.key]), [[0, 'C'], [1, 'F']]);
   assert.ok(todayKey());
 });
+
+test('skipping lets the day finish, leaves the ladder alone and brings the exercise back', async () => {
+  const { markSkipped, currentIndex } = await import('../js/planner.js');
+  const { progressFor } = await import('../js/store.js');
+  const s = load();
+  s.sessions = [];
+  s.retries = [];
+  const day = today();
+  const tech = day.items.findIndex((it) => it.slot === 'Technique');
+  const techId = day.items[tech].id;
+  const before = JSON.stringify(progressFor(techId));
+  day.items.forEach((_, i) => i < tech && markDone(day, i));
+  markSkipped(day, tech);
+  assert.equal(currentIndex(day), tech + 1, 'the next exercise unlocks');
+  assert.equal(JSON.stringify(progressFor(techId)), before, 'no ladder progress');
+  day.items.forEach((it, i) => !it.done && !it.skipped && markDone(day, i));
+  assert.ok(day.completedAt, 'a day with a skipped item still completes');
+  day.completedAt = Date.now() - 86400000;
+  const next = today();
+  const back = next.items.find((it) => it.slot === 'Technique');
+  assert.equal(back.id, techId, 'skipped exercise comes back in its slot');
+  assert.ok(back.retry);
+  assert.deepEqual(load().retries, []);
+});
+
+test('a skipped exercise played later the same day does not come back', async () => {
+  const { markSkipped } = await import('../js/planner.js');
+  const s = load();
+  s.sessions = [];
+  s.retries = [];
+  const day = today();
+  markSkipped(day, 0);
+  assert.equal(load().retries.length, 1);
+  markDone(day, 0);
+  assert.equal(day.items[0].skipped, undefined);
+  assert.deepEqual(load().retries, []);
+});
+
+test('a skipped range exercise waits for the next range day', async () => {
+  const { markSkipped } = await import('../js/planner.js');
+  const s = load();
+  s.sessions = [];
+  s.retries = [];
+  const d0 = today(); // session 0 is a range day
+  const f = d0.items.findIndex((it) => it.slot === 'Focus');
+  const rangeId = d0.items[f].id;
+  d0.items.forEach((_, i) => (i === f ? markSkipped(d0, i) : markDone(d0, i)));
+  d0.completedAt = Date.now() - 86400000;
+  const d1 = today();
+  assert.notEqual(d1.items.find((it) => it.slot === 'Focus').id, rangeId, 'rest day keeps its intervals work');
+  d1.items.forEach((_, i) => markDone(d1, i));
+  d1.completedAt = Date.now() - 86400000;
+  const d2 = today();
+  assert.equal(d2.items.find((it) => it.slot === 'Focus').id, rangeId, 'back on the next range day');
+});

@@ -94,6 +94,12 @@ with no console errors.
   (`rememberTempo`). On "Played it correctly", a tempo ladder continues one step on from the
   tempo actually played, never from a fixed suggestion.
 - Days never skip: an unfinished day carries over.
+- The player can **Skip** a daily exercise (after confirming). A skipped item counts as
+  settled, so the next exercise unlocks and the day can complete, but its ladder does not
+  move. It is queued in `state.retries` and comes back in the same slot in the next
+  session (`applyRetries` in `planner.js`). Skipped range work waits for the next range
+  day, so the every-other-day rest is kept. Playing a skipped item correctly later the
+  same day removes it from the queue.
 - The app is landscape-first: the player must fit phone-landscape screens without
   horizontal scrolling of the score, and the verdict buttons must stay visible.
 
