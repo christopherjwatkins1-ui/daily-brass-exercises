@@ -31,6 +31,8 @@ const SLOTS = [
   { name: 'Warm-down', pool: ['low-register', 'soft-low-arpeggio'] },
 ];
 
+const isRange = (id) => byId[id] && byId[id].cat === 'range';
+
 export function planFor(n, settings) {
   const lowBrass = LOW_BRASS.includes(settings.instrument);
   const items = SLOTS.map((slot) => {
@@ -60,20 +62,68 @@ export function startNextSession() {
   const last = s.sessions[s.sessions.length - 1];
   if (last && !last.completedAt) return last;
   const session = { ...planFor(s.sessions.length, s.settings), createdAt: Date.now() };
+  applyRetries(s, session);
   s.sessions.push(session);
   save();
   return session;
 }
 
-/** Index of the first item not yet done (or items.length when finished). */
+/**
+ * Skipped exercises come back in the next session, in the same slot. Range work
+ * keeps its every-other-day rest: a skipped range exercise waits for the next
+ * range day instead of displacing the intervals or ornaments day.
+ */
+function applyRetries(s, session) {
+  const keep = [];
+  for (const r of s.retries || []) {
+    const item = session.items.find((it) => it.slot === r.slot);
+    if (item && byId[r.id] && isRange(r.id) === isRange(item.id)) {
+      item.id = r.id;
+      item.retry = true;
+    } else if (byId[r.id]) keep.push(r);
+  }
+  s.retries = keep;
+}
+
+/** An item is settled once it has been played correctly or skipped. */
+export const settled = (it) => it.done || it.skipped;
+
+/** Index of the first item not yet settled (or items.length when finished). */
 export function currentIndex(day) {
-  const i = day.items.findIndex((it) => !it.done);
+  const i = day.items.findIndex((it) => !settled(it));
   return i === -1 ? day.items.length : i;
 }
 
+function checkComplete(day) {
+  if (day.items.every(settled) && !day.completedAt) day.completedAt = Date.now();
+}
+
 export function markDone(day, index) {
-  day.items[index].done = true;
-  day.items[index].at = Date.now();
-  if (day.items.every((it) => it.done) && !day.completedAt) day.completedAt = Date.now();
+  const it = day.items[index];
+  it.done = true;
+  it.at = Date.now();
+  if (it.skipped) {
+    // skipped earlier, then played after all: it no longer needs to come back
+    delete it.skipped;
+    const s = load();
+    s.retries = (s.retries || []).filter((r) => !(r.id === it.id && r.slot === it.slot));
+  }
+  checkComplete(day);
+  save();
+}
+
+/**
+ * Skip an exercise for today: the day can move on, the exercise's ladder does
+ * not, and the exercise comes back next time.
+ */
+export function markSkipped(day, index) {
+  const it = day.items[index];
+  if (it.done) return;
+  it.skipped = true;
+  it.at = Date.now();
+  const s = load();
+  s.retries = (s.retries || []).filter((r) => r.slot !== it.slot);
+  s.retries.push({ id: it.id, slot: it.slot });
+  checkComplete(day);
   save();
 }

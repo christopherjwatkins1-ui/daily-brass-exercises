@@ -1,7 +1,7 @@
 import { CATEGORIES, EXERCISES, byId, buildExercise, currentTempo, tempoLimits, keyLabelFor } from './exercises/index.js';
 import { majorKey, relativeMinor, tonicNote, midiOf, midiLabel, MAJOR_KEYS } from './theory.js';
 import { load, save, progressFor, streak, resetAll, replaceAll, todayKey, PREVIEW } from './store.js';
-import { today, startNextSession, currentIndex, markDone, KEY_CYCLE } from './planner.js';
+import { today, startNextSession, currentIndex, markDone, markSkipped, settled, KEY_CYCLE } from './planner.js';
 import { ladderStatus, recordCorrect, easeBack, rememberTempo } from './ladder.js';
 import { Player } from './player.js';
 import { startDrone } from './audio.js';
@@ -91,7 +91,8 @@ function viewToday() {
   const day = today();
   const cur = currentIndex(day);
   const done = day.items.filter((i) => i.done).length;
-  const complete = done === day.items.length;
+  const skipped = day.items.filter((i) => i.skipped && !i.done).length;
+  const complete = day.items.every(settled);
   const st = streak();
   const started = new Date(day.createdAt || Date.now());
   const carried = !complete && todayKey(started) !== todayKey() ? started.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) : null;
@@ -99,17 +100,17 @@ function viewToday() {
     const ex = byId[it.id];
     const prog = progressFor(it.id);
     const cat = catById[ex.cat];
-    const state = it.done ? 'done' : i === cur ? 'current' : 'locked';
+    const state = it.done ? 'done' : it.skipped ? 'skipped' : i === cur ? 'current' : 'locked';
     const key = keyLabelFor(ex, day.key);
     return `<li class="item ${state}">
       <a ${state === 'locked' ? '' : `href="#/day/${i}"`} class="item-link">
-        <span class="num">${it.done ? '✓' : i + 1}</span>
+        <span class="num">${it.done ? '✓' : it.skipped ? '⤼' : i + 1}</span>
         <span class="cat-icon" aria-hidden="true">${cat.icon}</span>
         <span class="item-main">
           <span class="item-title">${esc(ex.title)}</span>
-          <span class="item-sub">${esc(it.slot)}${key ? ' · ' + esc(key) : ''} · ${esc(ladderText(ex, prog))}</span>
+          <span class="item-sub">${it.retry ? '↻ Back from last time · ' : ''}${esc(it.slot)}${key ? ' · ' + esc(key) : ''} · ${esc(ladderText(ex, prog))}</span>
         </span>
-        <span class="item-state">${state === 'locked' ? '🔒' : state === 'current' ? '<span class="go">Start ▶</span>' : 'Replay'}</span>
+        <span class="item-state">${state === 'locked' ? '🔒' : state === 'current' ? '<span class="go">Start ▶</span>' : state === 'skipped' ? 'Skipped · try it' : 'Replay'}</span>
       </a></li>`;
   }).join('');
   app.innerHTML = `<section class="page today">
@@ -119,14 +120,14 @@ function viewToday() {
         <p class="muted">Key of the day: <strong>${esc(keyPair(day.key))}</strong></p>
       </div>
       <div class="stats">
-        <div class="stat"><b>${done}/${day.items.length}</b><span>today</span></div>
+        <div class="stat"><b>${done}/${day.items.length}</b><span>${skipped ? `today · ${skipped} skipped` : 'today'}</span></div>
         <div class="stat"><b>${st}🔥</b><span>day streak</span></div>
       </div>
     </div>
-    <div class="bar"><div style="width:${(done / day.items.length) * 100}%"></div></div>
-    ${complete ? `<div class="banner success">🎉 Day ${day.n + 1} complete. Superb work! Rest the lips: Day ${day.n + 2} (new key, new exercises) will be waiting next time you practise.
+    <div class="bar"><div style="width:${(done / day.items.length) * 100}%"></div><div class="skip" style="width:${(skipped / day.items.length) * 100}%"></div></div>
+    ${complete ? `<div class="banner success">🎉 Day ${day.n + 1} complete. ${skipped ? `${skipped === 1 ? 'The exercise you skipped comes' : `The ${skipped} exercises you skipped come`} back next time, and you can still try ${skipped === 1 ? 'it' : 'them'} today.` : 'Superb work!'} Rest the lips: Day ${day.n + 2} (new key, new exercises) will be waiting next time you practise.
         <div class="banner-actions"><button class="btn" id="start-next">Start Day ${day.n + 2} now</button></div></div>` :
-      `<p class="hint">${carried ? `Carried over from ${esc(carried)}: your day only moves on when you finish it. ` : ''}Work through the exercises in order. Each one unlocks when you have played the previous one correctly.</p>`}
+      `<p class="hint">${carried ? `Carried over from ${esc(carried)}: your day only moves on when you finish it. ` : ''}Work through the exercises in order. Each one unlocks when you have played the previous one correctly, or skipped it.</p>`}
     <ol class="items">${items}</ol>
     ${complete ? '' : `<a class="btn primary big" href="#/day/${cur}">${done ? 'Continue' : 'Start'} Day ${day.n + 1} ▶</a>`}
   </section>`;
@@ -169,9 +170,10 @@ function viewProgress() {
     return `<tr><td>${catById[e.cat].icon} ${esc(e.title)}</td><td>${esc(ladderText(e, prog))}</td>
       <td><div class="mini-bar"><div style="width:${st.mastered ? 100 : Math.round(st.pct * 100)}%"></div></div></td><td>${prog.correct || 0}</td></tr>`;
   }).join('');
+  const sk = (d) => d.items.filter((i) => i.skipped && !i.done).length;
   const hist = days.slice(0, 14).map((d) => {
     const n = d.items.filter((i) => i.done).length;
-    return `<li><span>${todayKey(new Date(d.completedAt || d.createdAt))}</span><span>Day ${d.n + 1} · ${esc(keyText(d.key))}</span><span>${d.completedAt ? '✓ complete' : `${n}/${d.items.length}`}</span></li>`;
+    return `<li><span>${todayKey(new Date(d.completedAt || d.createdAt))}</span><span>Day ${d.n + 1} · ${esc(keyText(d.key))}</span><span>${d.completedAt ? `✓ complete${sk(d) ? ` · ${sk(d)} skipped` : ''}` : `${n}/${d.items.length}`}</span></li>`;
   }).join('');
   app.innerHTML = `<section class="page progress">
     <h1>Progress</h1>
@@ -273,7 +275,7 @@ function viewPlayer({ ex, keyName, dayIndex = null }) {
   let runOk = false; // completed a full metronome run
   let lastRunBpm = null;
   let notYetCount = 0;
-  const alreadyDone = day ? day.items[dayIndex].done : false;
+  const alreadyDone = day ? settled(day.items[dayIndex]) : false;
 
   document.body.classList.add('in-player');
   const sub = day ? `Day ${day.n + 1} · ${dayIndex + 1} of ${day.items.length}` : 'Free practice';
@@ -295,6 +297,7 @@ function viewPlayer({ ex, keyName, dayIndex = null }) {
         ${ex.keyed ? '<button class="btn toggle" id="drone" title="Tonic drone at concert pitch">◉<span class="lbl"> Drone</span></button>' : ''}
       </div>
       <div class="grp verdict">
+        ${day && !settled(day.items[dayIndex]) ? '<button class="btn" id="skip" title="Skip for today: no progress on this exercise, and it comes back next time">⤼<span class="lbl"> Skip</span><span class="lbl-short"> Skip</span></button>' : ''}
         <button class="btn" id="notyet" title="Not yet: go again">↺<span class="lbl"> Not yet</span></button>
         <button class="btn success" id="correct" disabled title="Play it through with the metronome first">✓ <span class="lbl">Played it correctly</span><span class="lbl-short">Correct</span></button>
         ${day ? `<button class="btn primary" id="next" ${alreadyDone ? '' : 'hidden'}>Next →</button>` : ''}
@@ -422,6 +425,7 @@ function viewPlayer({ ex, keyName, dayIndex = null }) {
     $('ladder').textContent = ladderText(ex, prog);
     if (day) {
       markDone(day, dayIndex);
+      if ($('skip')) $('skip').remove();
       const nextBtn = $('next');
       nextBtn.hidden = false;
       nextBtn.focus();
@@ -437,6 +441,20 @@ function viewPlayer({ ex, keyName, dayIndex = null }) {
       if (ex.ladder.type === 'level') player.render(buildExercise(ex, { keyName, settings, state: prog }).abc);
     }
   };
+  const goNext = () => {
+    const d = today();
+    const nxt = currentIndex(d);
+    location.hash = nxt >= d.items.length ? '#/' : `#/day/${nxt}`;
+  };
+  if ($('skip')) {
+    $('skip').onclick = () => {
+      player.stop();
+      if (!confirm(`Skip ${ex.title} for today?\n\nIts ${ex.ladder ? 'ladder stays where it is' : 'progress stays as it is'}, and it comes back in your next session.`)) return;
+      markSkipped(day, dayIndex);
+      toast(`Skipped. ${ex.title} comes back next time.`);
+      goNext();
+    };
+  }
   if ($('next')) {
     $('next').onclick = () => {
       player.stop();
